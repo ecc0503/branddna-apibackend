@@ -20,6 +20,12 @@ create table if not exists public.brand_profiles (
     forbidden       text not null default '',
     good_example    text not null default '',
     bad_example     text not null default '',
+    -- Hash de la llave de acceso de esta marca. El token en claro NUNCA se
+    -- guarda: se muestra una sola vez al crear el perfil.
+    -- Es nullable para que la migracion sobre una base existente no rompa,
+    -- pero el backend rechaza con 403 cualquier perfil sin hash: falla
+    -- cerrado, nunca abierto. Ver app/services/tokens.py
+    access_token_hash text,
     created_at      timestamptz not null default now(),
     updated_at      timestamptz not null default now()
 );

@@ -13,7 +13,7 @@ from app.services import brand_guard
 # Extracción: convertir el texto libre del perfil en términos vigilables
 # --------------------------------------------------------------------------
 @pytest.mark.parametrize(
-    "entrada, esperado",
+    "text_in, expected",
     [
         ("no usar la palabra gourmet", ["gourmet"]),
         ("no usar la palabra gourmet, ni premium", ["gourmet", "premium"]),
@@ -33,18 +33,18 @@ from app.services import brand_guard
         ("gourmet, gourmet", ["gourmet"]),
     ],
 )
-def test_extraccion_de_terminos(entrada, esperado):
-    assert brand_guard.extract_forbidden_terms(entrada) == esperado
+def test_term_extraction(text_in, expected):
+    assert brand_guard.extract_forbidden_terms(text_in) == expected
 
 
 # --------------------------------------------------------------------------
 # Detección: encontrar los términos dentro del texto generado
 # --------------------------------------------------------------------------
-TERMINOS = ["gourmet", "premium"]
+TERMS = ["gourmet", "premium"]
 
 
 @pytest.mark.parametrize(
-    "texto, esperado",
+    "text, expected",
     [
         ("Nuestro pan Gourmet es el mejor", ["gourmet"]),
         ("Pan artesanal recién horneado", []),
@@ -57,14 +57,14 @@ TERMINOS = ["gourmet", "premium"]
         ("un proceso gourmetizado distinto", []),
     ],
 )
-def test_deteccion_de_violaciones(texto, esperado):
-    assert sorted(brand_guard.find_violations(texto, TERMINOS)) == sorted(esperado)
+def test_violation_detection(text, expected):
+    assert sorted(brand_guard.find_violations(text, TERMS)) == sorted(expected)
 
 
-def test_sin_terminos_no_hay_violaciones():
+def test_no_terms_means_no_violations():
     """Un perfil sin prohibiciones nunca marca nada."""
     assert brand_guard.find_violations("cualquier texto gourmet premium", []) == []
 
 
-def test_normalizacion_quita_tildes_y_mayusculas():
+def test_normalisation_strips_accents_and_case():
     assert brand_guard.normalize("PANADERÍA Ñoño") == "panaderia ñoño"

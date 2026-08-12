@@ -7,17 +7,22 @@ que el usuario pruebe sin ensuciar su calendario.
 
 from fastapi import APIRouter
 
+from ..auth import BrandToken
 from ..schemas import GenerateRequest, GenerateResponse
 from ..services import groq_service
-from .profiles import fetch_profile_or_404
+from .profiles import fetch_profile_authorized
 
 router = APIRouter(tags=["Generador"])
 
 
 @router.post("/generate", response_model=GenerateResponse)
-def generate_content(payload: GenerateRequest) -> dict:
-    """Genera 3 opciones de copy usando el perfil de marca como contexto fijo."""
-    profile = fetch_profile_or_404(payload.profile_id)
+def generate_content(payload: GenerateRequest, token: BrandToken) -> dict:
+    """Genera 3 opciones de copy usando el perfil de marca como contexto fijo.
+
+    Exige la llave de la marca: generar consume cuota de Groq y expone el
+    perfil completo —tono, prohibiciones, ejemplos— dentro del prompt.
+    """
+    profile = fetch_profile_authorized(payload.profile_id, token)
 
     result = groq_service.generate_options(
         profile=profile,

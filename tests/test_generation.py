@@ -12,7 +12,7 @@ import pytest
 from app.services import groq_service
 from app.services.groq_service import GroqError
 
-PERFIL = {
+PROFILE = {
     "business_name": "Panadería Luz",
     "what_they_sell": "pan artesanal",
     "tone": "cercano y cálido",
@@ -24,120 +24,120 @@ PERFIL = {
 }
 
 
-def _respuesta(textos: list[str]) -> str:
-    enfoques = ["informativo", "emocional", "llamado a la acción directo"]
+def _response_with(texts: list[str]) -> str:
+    approaches = ["informativo", "emocional", "llamado a la acción directo"]
     return json.dumps(
-        {"options": [{"approach": e, "text": t} for e, t in zip(enfoques, textos)]},
+        {"options": [{"approach": e, "text": t} for e, t in zip(approaches, texts)]},
         ensure_ascii=False,
     )
 
 
-SUCIA = _respuesta(["Pan gourmet recién horneado", "El sabor gourmet", "Ven por tu pan"])
-LIMPIA = _respuesta(["Pan artesanal recién horneado", "El sabor de siempre", "Ven por tu pan"])
+DIRTY = _response_with(["Pan gourmet recién horneado", "El sabor gourmet", "Ven por tu pan"])
+CLEAN = _response_with(["Pan artesanal recién horneado", "El sabor de siempre", "Ven por tu pan"])
 
 
 @pytest.fixture
-def groq_falso(monkeypatch):
+def fake_groq(monkeypatch):
     """Devuelve respuestas en el orden indicado y cuenta las llamadas."""
 
-    def configurar(*respuestas):
-        pendientes = list(respuestas)
-        registro: list[list[dict]] = []
+    def configure(*responses):
+        pending = list(responses)
+        calls_log: list[list[dict]] = []
 
-        def doble(messages):
-            registro.append(messages)
-            siguiente = pendientes.pop(0)
-            if isinstance(siguiente, Exception):
-                raise siguiente
-            return siguiente
+        def fake_call(messages):
+            calls_log.append(messages)
+            next_value = pending.pop(0)
+            if isinstance(next_value, Exception):
+                raise next_value
+            return next_value
 
-        monkeypatch.setattr(groq_service, "_call_groq", doble)
-        return registro
+        monkeypatch.setattr(groq_service, "_call_groq", fake_call)
+        return calls_log
 
-    return configurar
-
-
-def _generar():
-    return groq_service.generate_options(PERFIL, "Instagram", "post", "pan recién horneado")
+    return configure
 
 
-def test_respuesta_limpia_no_reintenta(groq_falso):
-    registro = groq_falso(LIMPIA)
-    resultado = _generar()
-
-    assert len(registro) == 1, "no debe gastar una segunda llamada si no hace falta"
-    assert resultado["regenerated"] is False
-    assert all(o["is_clean"] for o in resultado["options"])
-    assert resultado["warnings"] == []
-    assert resultado["forbidden_terms_checked"] == ["gourmet"]
+def _generate():
+    return groq_service.generate_options(PROFILE, "Instagram", "post", "pan recién horneado")
 
 
-def test_respuesta_sucia_dispara_reintento_correctivo(groq_falso):
-    registro = groq_falso(SUCIA, LIMPIA)
-    resultado = _generar()
+def test_clean_response_does_not_retry(fake_groq):
+    calls_log = fake_groq(CLEAN)
+    result = _generate()
 
-    assert len(registro) == 2, "debe reintentar cuando detecta palabras prohibidas"
-    assert resultado["regenerated"] is True
-    assert all(o["is_clean"] for o in resultado["options"])
-    assert resultado["warnings"] == []
+    assert len(calls_log) == 1, "no debe gastar una segunda llamada si no hace falta"
+    assert result["regenerated"] is False
+    assert all(o["is_clean"] for o in result["options"])
+    assert result["warnings"] == []
+    assert result["forbidden_terms_checked"] == ["gourmet"]
+
+
+def test_dirty_response_triggers_corrective_retry(fake_groq):
+    calls_log = fake_groq(DIRTY, CLEAN)
+    result = _generate()
+
+    assert len(calls_log) == 2, "debe reintentar cuando detecta palabras prohibidas"
+    assert result["regenerated"] is True
+    assert all(o["is_clean"] for o in result["options"])
+    assert result["warnings"] == []
 
     # El reintento se manda como continuación de la conversación: el modelo
     # ve su propia respuesta y el mensaje de corrección.
-    segunda_llamada = registro[1]
-    assert segunda_llamada[-2]["role"] == "assistant"
-    assert "gourmet" in segunda_llamada[-1]["content"]
+    second_call = calls_log[1]
+    assert second_call[-2]["role"] == "assistant"
+    assert "gourmet" in second_call[-1]["content"]
 
 
-def test_si_el_reintento_no_mejora_se_queda_el_primero(groq_falso):
-    groq_falso(SUCIA, SUCIA)
-    resultado = _generar()
+def test_keeps_first_attempt_when_retry_does_not_improve(fake_groq):
+    fake_groq(DIRTY, DIRTY)
+    result = _generate()
 
-    assert resultado["regenerated"] is False
-    assert sum(1 for o in resultado["options"] if o["is_clean"]) == 1
+    assert result["regenerated"] is False
+    assert sum(1 for o in result["options"] if o["is_clean"]) == 1
     # El usuario debe enterarse de que quedaron palabras prohibidas.
-    assert any("gourmet" in w for w in resultado["warnings"])
+    assert any("gourmet" in w for w in result["warnings"])
 
 
-def test_si_el_reintento_falla_degrada_sin_romper(groq_falso):
+def test_degrades_gracefully_when_retry_fails(fake_groq):
     """Un fallo de red en el reintento no debe tumbar la petición entera.
 
     El reintento es una mejora, no un requisito: es preferible devolver el
     primer intento marcado que un error 502.
     """
-    groq_falso(SUCIA, GroqError("timeout"))
-    resultado = _generar()
+    fake_groq(DIRTY, GroqError("timeout"))
+    result = _generate()
 
-    assert len(resultado["options"]) == 3
-    assert resultado["regenerated"] is False
-    assert any("reintentar" in w for w in resultado["warnings"])
+    assert len(result["options"]) == 3
+    assert result["regenerated"] is False
+    assert any("reintentar" in w for w in result["warnings"])
 
 
-def test_primer_fallo_si_propaga(groq_falso):
+def test_first_failure_propagates(fake_groq):
     """Si falla la PRIMERA llamada no hay nada que devolver: debe propagarse."""
-    groq_falso(GroqError("Groq respondió 429"))
+    fake_groq(GroqError("Groq respondió 429"))
     with pytest.raises(GroqError):
-        _generar()
+        _generate()
 
 
-def test_perfil_sin_prohibiciones_no_vigila_nada(groq_falso):
-    groq_falso(SUCIA)
-    perfil = {**PERFIL, "forbidden": ""}
-    resultado = groq_service.generate_options(perfil, "Instagram", "post", "pan")
+def test_profile_without_forbidden_words_checks_nothing(fake_groq):
+    fake_groq(DIRTY)
+    profile = {**PROFILE, "forbidden": ""}
+    result = groq_service.generate_options(profile, "Instagram", "post", "pan")
 
-    assert resultado["forbidden_terms_checked"] == []
-    assert all(o["is_clean"] for o in resultado["options"])
-    assert resultado["regenerated"] is False
+    assert result["forbidden_terms_checked"] == []
+    assert all(o["is_clean"] for o in result["options"])
+    assert result["regenerated"] is False
 
 
-def test_las_opciones_llevan_metadatos_de_control(groq_falso):
+def test_options_carry_control_metadata(fake_groq):
     """Cada opción debe decirle al frontend si es usable y por qué no."""
-    groq_falso(SUCIA, SUCIA)
-    resultado = _generar()
+    fake_groq(DIRTY, DIRTY)
+    result = _generate()
 
-    sucia = resultado["options"][0]
-    assert sucia["is_clean"] is False
-    assert sucia["forbidden_hits"] == ["gourmet"]
+    dirty_option = result["options"][0]
+    assert dirty_option["is_clean"] is False
+    assert dirty_option["forbidden_hits"] == ["gourmet"]
 
-    limpia = resultado["options"][2]
-    assert limpia["is_clean"] is True
-    assert limpia["forbidden_hits"] == []
+    clean_option = result["options"][2]
+    assert clean_option["is_clean"] is True
+    assert clean_option["forbidden_hits"] == []

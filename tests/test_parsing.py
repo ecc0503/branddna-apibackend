@@ -14,11 +14,11 @@ from app.services.groq_service import GroqError, _parse_options
 # En variable aparte para que las comillas invertidas no se mezclen con la
 # sintaxis del test.
 FENCE_JSON = "```json\n{\"options\": [{\"text\": \"uno\"}]}\n```"
-FENCE_PELADO = "```\n{\"options\": [{\"text\": \"uno\"}]}\n```"
+FENCE_PLAIN = "```\n{\"options\": [{\"text\": \"uno\"}]}\n```"
 
 
 @pytest.mark.parametrize(
-    "nombre, crudo, n_esperado",
+    "label, raw, expected_count",
     [
         (
             "json limpio",
@@ -28,7 +28,7 @@ FENCE_PELADO = "```\n{\"options\": [{\"text\": \"uno\"}]}\n```"
         ),
         ("claves en español", '{"opciones":[{"enfoque":"informativo","texto":"uno"}]}', 1),
         ("envuelto en bloque de código", FENCE_JSON, 1),
-        ("bloque de código sin etiqueta", FENCE_PELADO, 1),
+        ("bloque de código sin etiqueta", FENCE_PLAIN, 1),
         (
             "con prosa alrededor",
             'Claro, aquí tienes:\n{"options":[{"text":"uno"}]}\n¡Espero que sirva!',
@@ -40,38 +40,38 @@ FENCE_PELADO = "```\n{\"options\": [{\"text\": \"uno\"}]}\n```"
         ("clave 'versiones'", '{"versiones":[{"text":"uno"}]}', 1),
     ],
 )
-def test_formatos_que_debe_aceptar(nombre, crudo, n_esperado):
-    opciones = _parse_options(crudo)
-    assert len(opciones) == n_esperado, nombre
-    assert all(o["text"].strip() for o in opciones), nombre
-    assert all(o["approach"] for o in opciones), nombre
+def test_formats_that_must_be_accepted(label, raw, expected_count):
+    options = _parse_options(raw)
+    assert len(options) == expected_count, label
+    assert all(o["text"].strip() for o in options), label
+    assert all(o["approach"] for o in options), label
 
 
-def test_descarta_opciones_vacias():
+def test_discards_empty_options():
     """Una opción sin texto no sirve: se descarta en vez de mostrarla vacía."""
-    opciones = _parse_options('{"options":[{"text":""},{"text":"válido"}]}')
-    assert len(opciones) == 1
-    assert opciones[0]["text"] == "válido"
+    options = _parse_options('{"options":[{"text":""},{"text":"válido"}]}')
+    assert len(options) == 1
+    assert options[0]["text"] == "válido"
 
 
-def test_ultimo_recurso_texto_numerado():
+def test_last_resort_numbered_text():
     """Si el modelo ignora el JSON y devuelve prosa numerada, aún se recupera."""
-    crudo = "1. " + "a" * 60 + "\n2. " + "b" * 60
-    opciones = _parse_options(crudo)
-    assert len(opciones) == 2
+    raw = "1. " + "a" * 60 + "\n2. " + "b" * 60
+    options = _parse_options(raw)
+    assert len(options) == 2
 
 
-def test_asigna_enfoques_por_defecto():
+def test_assigns_default_approaches():
     """Si el modelo no manda 'approach', se rellena con el enfoque esperado."""
-    opciones = _parse_options('{"options":[{"text":"uno"},{"text":"dos"},{"text":"tres"}]}')
-    assert [o["approach"] for o in opciones] == [
+    options = _parse_options('{"options":[{"text":"uno"},{"text":"dos"},{"text":"tres"}]}')
+    assert [o["approach"] for o in options] == [
         "informativo",
         "emocional",
         "llamado a la acción directo",
     ]
 
 
-def test_basura_irrecuperable_lanza_error():
+def test_unrecoverable_garbage_raises():
     """Mejor un error explícito que devolver una lista vacía en silencio."""
     with pytest.raises(GroqError):
         _parse_options("lo siento, no puedo ayudarte con eso")

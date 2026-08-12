@@ -11,6 +11,7 @@ from datetime import date, timedelta
 
 from app.config import TABLE_PIECES, TABLE_PROFILES
 from app.db import first_row, get_client, rows
+from app.services import tokens
 
 PROFILE = {
     "business_name": "Panadería Luz",
@@ -73,10 +74,26 @@ def get_or_create_profile() -> dict:
     )
     if existing:
         print(f"Perfil ya existente, se reutiliza: {existing['id']}")
+        if not existing.get("access_token_hash"):
+            print("  ⚠ Sin llave de acceso. Ejecuta: python backfill_tokens.py")
+        else:
+            # La llave solo se ve al crearla: aquí ya solo queda su hash.
+            print("  (su llave se mostró al crearla y no se puede recuperar;")
+            print("   si la perdiste, rótala desde la app o borra el perfil)")
         return existing
 
-    created = first_row(client.table(TABLE_PROFILES).insert(PROFILE))
+    token = tokens.generate_token()
+    created = first_row(
+        client.table(TABLE_PROFILES).insert(
+            {**PROFILE, "access_token_hash": tokens.hash_token(token)}
+        )
+    )
     print(f"Perfil creado: {created['id']}")
+    print()
+    print("  " + "=" * 60)
+    print(f"  LLAVE DE ACCESO: {token}")
+    print("  " + "=" * 60)
+    print("  Guárdala: no se vuelve a mostrar.")
     return created
 
 

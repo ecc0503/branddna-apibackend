@@ -69,6 +69,13 @@ class BrandProfileUpdate(BaseModel):
 
 
 class BrandProfileOut(BaseModel):
+    """Perfil completo. Requiere la llave de acceso de esa marca.
+
+    Los campos se listan uno a uno a propósito: así `access_token_hash` no
+    puede filtrarse por la respuesta aunque venga en la fila de la base.
+    Hay un test que lo comprueba.
+    """
+
     id: UUID
     business_name: str
     what_they_sell: str
@@ -80,6 +87,34 @@ class BrandProfileOut(BaseModel):
     bad_example: str
     created_at: datetime
     updated_at: datetime
+
+
+class BrandProfileSummary(BaseModel):
+    """Lo único que devuelve el listado público de marcas.
+
+    Sin tono, sin prohibiciones, sin ejemplos: esos datos exigen la llave.
+    El listado existe para que el navegador pueda ofrecer un selector de marca
+    al arrancar, no para exponer el perfil.
+    """
+
+    id: UUID
+    business_name: str
+
+
+class BrandProfileCreated(BrandProfileOut):
+    """Respuesta de la creación: es la única vez que se ve la llave en claro.
+
+    A partir de aquí el backend solo guarda su hash, así que ni él mismo puede
+    volver a mostrarla.
+    """
+
+    access_token: str
+
+
+class TokenRotated(BaseModel):
+    """Respuesta al rotar la llave. La anterior deja de servir al instante."""
+
+    access_token: str
 
 
 # --------------------------------------------------------------------------

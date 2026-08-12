@@ -11,7 +11,7 @@ import pytest
 
 from app.config import TABLE_PIECES, TABLE_PROFILES
 
-PERFIL_NUEVO = {
+NEW_PROFILE = {
     "business_name": "Panadería Luz",
     "what_they_sell": "pan artesanal y postres caseros",
     "tone": "cercano y cálido",
@@ -22,80 +22,80 @@ PERFIL_NUEVO = {
     "bad_example": "Exquisita selección premium",
 }
 
-ID_INEXISTENTE = "11111111-1111-1111-1111-111111111111"
+MISSING_ID = "11111111-1111-1111-1111-111111111111"
 
 
 # --------------------------------------------------------------------------
 # Estado
 # --------------------------------------------------------------------------
 def test_health(api_client):
-    respuesta = api_client.get("/")
-    assert respuesta.status_code == 200
-    assert respuesta.json()["status"] == "ok"
+    response = api_client.get("/")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
 
 
 # --------------------------------------------------------------------------
 # Perfil de marca (Flujos 1 y 4 del PRD)
 # --------------------------------------------------------------------------
-def test_crear_perfil(api_client):
-    respuesta = api_client.post("/profiles", json=PERFIL_NUEVO)
-    assert respuesta.status_code == 201
-    cuerpo = respuesta.json()
-    assert cuerpo["business_name"] == "Panadería Luz"
-    assert uuid.UUID(cuerpo["id"])  # el id viene con formato válido
+def test_create_profile(api_client):
+    response = api_client.post("/profiles", json=NEW_PROFILE)
+    assert response.status_code == 201
+    body = response.json()
+    assert body["business_name"] == "Panadería Luz"
+    assert uuid.UUID(body["id"])  # el id viene con formato válido
 
 
-def test_crear_perfil_sin_campos_obligatorios(api_client):
-    respuesta = api_client.post("/profiles", json={"business_name": "Solo el nombre"})
-    assert respuesta.status_code == 422
+def test_create_profile_without_required_fields(api_client):
+    response = api_client.post("/profiles", json={"business_name": "Solo el nombre"})
+    assert response.status_code == 422
 
 
-def test_listar_perfiles(api_client, perfil_guardado):
+def test_list_profiles(api_client, saved_profile):
     """GET /profiles existe para que el frontend sepa qué perfiles hay."""
-    respuesta = api_client.get("/profiles")
-    assert respuesta.status_code == 200
-    assert [p["id"] for p in respuesta.json()] == [perfil_guardado["id"]]
+    response = api_client.get("/profiles")
+    assert response.status_code == 200
+    assert [p["id"] for p in response.json()] == [saved_profile["id"]]
 
 
-def test_obtener_perfil(api_client, perfil_guardado):
-    respuesta = api_client.get(f"/profiles/{perfil_guardado['id']}")
-    assert respuesta.status_code == 200
-    assert respuesta.json()["tone"] == "cercano y cálido"
+def test_get_profile(api_client, saved_profile):
+    response = api_client.get(f"/profiles/{saved_profile['id']}")
+    assert response.status_code == 200
+    assert response.json()["tone"] == "cercano y cálido"
 
 
-def test_obtener_perfil_inexistente_da_404(api_client):
-    respuesta = api_client.get(f"/profiles/{ID_INEXISTENTE}")
-    assert respuesta.status_code == 404
+def test_get_missing_profile_returns_404(api_client):
+    response = api_client.get(f"/profiles/{MISSING_ID}")
+    assert response.status_code == 404
 
 
-def test_id_no_uuid_da_422(api_client):
+def test_non_uuid_id_returns_422(api_client):
     """Un id mal formado se rechaza antes de tocar la base."""
     assert api_client.get("/profiles/no-soy-un-uuid").status_code == 422
 
 
-def test_actualizar_perfil_es_parcial(api_client, perfil_guardado):
+def test_update_profile_is_partial(api_client, saved_profile):
     """Enviar solo 'tone' no debe borrar el resto del perfil (Flujo 4)."""
-    respuesta = api_client.put(
-        f"/profiles/{perfil_guardado['id']}", json={"tone": "divertido y fresco"}
+    response = api_client.put(
+        f"/profiles/{saved_profile['id']}", json={"tone": "divertido y fresco"}
     )
-    assert respuesta.status_code == 200
-    cuerpo = respuesta.json()
-    assert cuerpo["tone"] == "divertido y fresco"
-    assert cuerpo["business_name"] == "Panadería Luz"
-    assert cuerpo["keywords"] == "casero, fresco, de barrio"
+    assert response.status_code == 200
+    body = response.json()
+    assert body["tone"] == "divertido y fresco"
+    assert body["business_name"] == "Panadería Luz"
+    assert body["keywords"] == "casero, fresco, de barrio"
 
 
-def test_actualizar_perfil_sin_cambios_da_400(api_client, perfil_guardado):
-    respuesta = api_client.put(f"/profiles/{perfil_guardado['id']}", json={})
-    assert respuesta.status_code == 400
+def test_update_profile_without_changes_returns_400(api_client, saved_profile):
+    response = api_client.put(f"/profiles/{saved_profile['id']}", json={})
+    assert response.status_code == 400
 
 
-def test_editar_perfil_no_toca_las_piezas_guardadas(api_client, fake_db, perfil_guardado):
+def test_editing_profile_does_not_touch_saved_pieces(api_client, fake_db, saved_profile):
     """Regla dura del PRD: editar la marca no reescribe lo ya aprobado."""
-    creada = api_client.post(
+    created = api_client.post(
         "/pieces",
         json={
-            "profile_id": perfil_guardado["id"],
+            "profile_id": saved_profile["id"],
             "channel": "Instagram",
             "piece_type": "post",
             "topic": "pan recién horneado",
@@ -104,11 +104,11 @@ def test_editar_perfil_no_toca_las_piezas_guardadas(api_client, fake_db, perfil_
         },
     ).json()
 
-    api_client.put(f"/profiles/{perfil_guardado['id']}", json={"tone": "formal y serio"})
+    api_client.put(f"/profiles/{saved_profile['id']}", json={"tone": "formal y serio"})
 
-    despues = api_client.get(f"/pieces?profile_id={perfil_guardado['id']}").json()
-    assert despues[0]["generated_text"] == "Texto original aprobado"
-    assert despues[0]["id"] == creada["id"]
+    after = api_client.get(f"/pieces?profile_id={saved_profile['id']}").json()
+    assert after[0]["generated_text"] == "Texto original aprobado"
+    assert after[0]["id"] == created["id"]
 
 
 # --------------------------------------------------------------------------
@@ -118,7 +118,7 @@ def test_editar_perfil_no_toca_las_piezas_guardadas(api_client, fake_db, perfil_
 def groq_ok(monkeypatch):
     from app.services import groq_service
 
-    def falso(profile, channel, piece_type, topic):
+    def fake_generate(profile, channel, piece_type, topic):
         return {
             "options": [
                 {"approach": "informativo", "text": "Uno", "forbidden_hits": [], "is_clean": True},
@@ -132,34 +132,34 @@ def groq_ok(monkeypatch):
             "warnings": [],
         }
 
-    monkeypatch.setattr(groq_service, "generate_options", falso)
+    monkeypatch.setattr(groq_service, "generate_options", fake_generate)
 
 
-def test_generar_devuelve_lista_de_opciones(api_client, perfil_guardado, groq_ok):
+def test_generate_returns_a_list_of_options(api_client, saved_profile, groq_ok):
     """El frontend necesita una lista, no un bloque de texto con las 3 dentro."""
-    respuesta = api_client.post(
+    response = api_client.post(
         "/generate",
         json={
-            "profile_id": perfil_guardado["id"],
+            "profile_id": saved_profile["id"],
             "channel": "Instagram",
             "piece_type": "post",
             "topic": "pan recién horneado",
         },
     )
-    assert respuesta.status_code == 200
-    cuerpo = respuesta.json()
-    assert isinstance(cuerpo["options"], list)
-    assert len(cuerpo["options"]) == 3
-    assert cuerpo["options"][0]["approach"] == "informativo"
-    assert cuerpo["forbidden_terms_checked"] == ["gourmet"]
+    assert response.status_code == 200
+    body = response.json()
+    assert isinstance(body["options"], list)
+    assert len(body["options"]) == 3
+    assert body["options"][0]["approach"] == "informativo"
+    assert body["forbidden_terms_checked"] == ["gourmet"]
 
 
-def test_generar_no_guarda_nada(api_client, fake_db, perfil_guardado, groq_ok):
+def test_generate_saves_nothing(api_client, fake_db, saved_profile, groq_ok):
     """Regla dura del PRD: /generate no escribe en la base."""
     api_client.post(
         "/generate",
         json={
-            "profile_id": perfil_guardado["id"],
+            "profile_id": saved_profile["id"],
             "channel": "Instagram",
             "piece_type": "post",
             "topic": "pan",
@@ -168,58 +168,58 @@ def test_generar_no_guarda_nada(api_client, fake_db, perfil_guardado, groq_ok):
     assert fake_db.store.get(TABLE_PIECES, []) == []
 
 
-def test_generar_con_canal_invalido_da_422(api_client, perfil_guardado):
-    respuesta = api_client.post(
+def test_generate_with_invalid_channel_returns_422(api_client, saved_profile):
+    response = api_client.post(
         "/generate",
         json={
-            "profile_id": perfil_guardado["id"],
+            "profile_id": saved_profile["id"],
             "channel": "TikTok",
             "piece_type": "post",
             "topic": "pan",
         },
     )
-    assert respuesta.status_code == 422
-    assert "Instagram" in respuesta.text  # el error dice qué canales valen
+    assert response.status_code == 422
+    assert "Instagram" in response.text  # el error dice qué canales valen
 
 
-def test_generar_con_perfil_inexistente_da_404(api_client, groq_ok):
-    respuesta = api_client.post(
+def test_generate_with_missing_profile_returns_404(api_client, groq_ok):
+    response = api_client.post(
         "/generate",
         json={
-            "profile_id": ID_INEXISTENTE,
+            "profile_id": MISSING_ID,
             "channel": "Instagram",
             "piece_type": "post",
             "topic": "pan",
         },
     )
-    assert respuesta.status_code == 404
+    assert response.status_code == 404
 
 
-def test_error_de_groq_se_traduce_a_502(api_client, perfil_guardado, monkeypatch):
+def test_groq_error_becomes_502(api_client, saved_profile, monkeypatch):
     from app.services import groq_service
 
-    def explota(**_kwargs):
+    def raise_error(**_kwargs):
         raise groq_service.GroqError("límite de peticiones alcanzado")
 
-    monkeypatch.setattr(groq_service, "generate_options", explota)
+    monkeypatch.setattr(groq_service, "generate_options", raise_error)
 
-    respuesta = api_client.post(
+    response = api_client.post(
         "/generate",
         json={
-            "profile_id": perfil_guardado["id"],
+            "profile_id": saved_profile["id"],
             "channel": "Instagram",
             "piece_type": "post",
             "topic": "pan",
         },
     )
-    assert respuesta.status_code == 502
-    assert "límite" in respuesta.json()["detail"]
+    assert response.status_code == 502
+    assert "límite" in response.json()["detail"]
 
 
 # --------------------------------------------------------------------------
 # Piezas y calendario (Flujo 3)
 # --------------------------------------------------------------------------
-def _crear_pieza(api_client, profile_id, **extra):
+def _create_piece(api_client, profile_id, **extra):
     payload = {
         "profile_id": profile_id,
         "channel": "Instagram",
@@ -231,108 +231,108 @@ def _crear_pieza(api_client, profile_id, **extra):
     return api_client.post("/pieces", json=payload)
 
 
-def test_guardar_pieza(api_client, perfil_guardado):
-    respuesta = _crear_pieza(api_client, perfil_guardado["id"])
-    assert respuesta.status_code == 201
-    cuerpo = respuesta.json()
-    assert cuerpo["status"] == "borrador"  # estado por defecto
-    assert cuerpo["scheduled_date"] is None  # nace sin programar
+def test_save_piece(api_client, saved_profile):
+    response = _create_piece(api_client, saved_profile["id"])
+    assert response.status_code == 201
+    body = response.json()
+    assert body["status"] == "borrador"  # estado por defecto
+    assert body["scheduled_date"] is None  # nace sin programar
 
 
-def test_guardar_pieza_con_perfil_inexistente_da_404(api_client):
+def test_save_piece_with_missing_profile_returns_404(api_client):
     """Mejor un 404 claro que dejar que reviente la clave foránea."""
-    assert _crear_pieza(api_client, ID_INEXISTENTE).status_code == 404
+    assert _create_piece(api_client, MISSING_ID).status_code == 404
 
 
-def test_guardar_pieza_con_estado_invalido_da_422(api_client, perfil_guardado):
-    respuesta = _crear_pieza(api_client, perfil_guardado["id"], status="publicada")
-    assert respuesta.status_code == 422
+def test_save_piece_with_invalid_status_returns_422(api_client, saved_profile):
+    response = _create_piece(api_client, saved_profile["id"], status="publicada")
+    assert response.status_code == 422
 
 
-def test_listar_piezas_pide_el_orden_de_calendario(api_client, fake_db, perfil_guardado):
+def test_list_pieces_requests_calendar_order(api_client, fake_db, saved_profile):
     """Las piezas sin fecha van al final: 'nullsfirst=False'.
 
     Se comprueba lo que el router *pide* a Postgres, porque el doble no
     ordena de verdad. Si alguien quita ese parámetro, este test lo detecta.
     """
-    _crear_pieza(api_client, perfil_guardado["id"])
+    _create_piece(api_client, saved_profile["id"])
     fake_db.queries.clear()
 
-    respuesta = api_client.get(f"/pieces?profile_id={perfil_guardado['id']}")
-    assert respuesta.status_code == 200
+    response = api_client.get(f"/pieces?profile_id={saved_profile['id']}")
+    assert response.status_code == 200
 
-    ordenes = [q.order_calls for q in fake_db.queries if q.order_calls]
-    assert ordenes, "la consulta debe pedir un orden explícito"
-    columnas = [c for llamada in ordenes for c, _ in llamada]
-    assert "scheduled_date" in columnas
+    order_calls_found = [q.order_calls for q in fake_db.queries if q.order_calls]
+    assert order_calls_found, "la consulta debe pedir un orden explícito"
+    columns = [c for llamada in order_calls_found for c, _ in llamada]
+    assert "scheduled_date" in columns
 
-    opciones = dict(next(kw for llamada in ordenes for c, kw in llamada if c == "scheduled_date"))
-    assert opciones.get("nullsfirst") is False
+    options = dict(next(kw for llamada in order_calls_found for c, kw in llamada if c == "scheduled_date"))
+    assert options.get("nullsfirst") is False
 
 
-def test_listar_piezas_sin_profile_id_da_422(api_client):
+def test_list_pieces_without_profile_id_returns_422(api_client):
     assert api_client.get("/pieces").status_code == 422
 
 
-def test_programar_pieza(api_client, perfil_guardado):
+def test_schedule_piece(api_client, saved_profile):
     """Flujo 3: asignar fecha y aprobar."""
-    pieza = _crear_pieza(api_client, perfil_guardado["id"]).json()
+    piece = _create_piece(api_client, saved_profile["id"]).json()
 
-    respuesta = api_client.put(
-        f"/pieces/{pieza['id']}",
+    response = api_client.put(
+        f"/pieces/{piece['id']}",
         json={"scheduled_date": "2026-09-01", "status": "aprobado"},
     )
-    assert respuesta.status_code == 200
-    cuerpo = respuesta.json()
-    assert cuerpo["scheduled_date"] == "2026-09-01"
-    assert cuerpo["status"] == "aprobado"
-    assert cuerpo["generated_text"] == pieza["generated_text"]  # no se tocó el texto
+    assert response.status_code == 200
+    body = response.json()
+    assert body["scheduled_date"] == "2026-09-01"
+    assert body["status"] == "aprobado"
+    assert body["generated_text"] == piece["generated_text"]  # no se tocó el texto
 
 
-def test_actualizar_pieza_inexistente_da_404(api_client):
-    respuesta = api_client.put(f"/pieces/{ID_INEXISTENTE}", json={"status": "aprobado"})
-    assert respuesta.status_code == 404
+def test_update_missing_piece_returns_404(api_client):
+    response = api_client.put(f"/pieces/{MISSING_ID}", json={"status": "aprobado"})
+    assert response.status_code == 404
 
 
-def test_actualizar_pieza_sin_cambios_da_400(api_client, perfil_guardado):
-    pieza = _crear_pieza(api_client, perfil_guardado["id"]).json()
-    assert api_client.put(f"/pieces/{pieza['id']}", json={}).status_code == 400
+def test_update_piece_without_changes_returns_400(api_client, saved_profile):
+    piece = _create_piece(api_client, saved_profile["id"]).json()
+    assert api_client.put(f"/pieces/{piece['id']}", json={}).status_code == 400
 
 
-def test_borrar_pieza(api_client, perfil_guardado):
-    pieza = _crear_pieza(api_client, perfil_guardado["id"]).json()
+def test_delete_piece(api_client, saved_profile):
+    piece = _create_piece(api_client, saved_profile["id"]).json()
 
-    assert api_client.delete(f"/pieces/{pieza['id']}").status_code == 204
-    assert api_client.get(f"/pieces?profile_id={perfil_guardado['id']}").json() == []
-
-
-def test_borrar_pieza_inexistente_da_404(api_client):
-    assert api_client.delete(f"/pieces/{ID_INEXISTENTE}").status_code == 404
+    assert api_client.delete(f"/pieces/{piece['id']}").status_code == 204
+    assert api_client.get(f"/pieces?profile_id={saved_profile['id']}").json() == []
 
 
-def test_las_piezas_no_se_mezclan_entre_perfiles(api_client, fake_db, perfil_guardado):
+def test_delete_missing_piece_returns_404(api_client):
+    assert api_client.delete(f"/pieces/{MISSING_ID}").status_code == 404
+
+
+def test_pieces_do_not_mix_across_profiles(api_client, fake_db, saved_profile):
     """Cada perfil ve solo sus piezas."""
-    otro = {**perfil_guardado, "id": str(uuid.uuid4()), "business_name": "Otra marca"}
-    fake_db.store[TABLE_PROFILES].append(otro)
+    other = {**saved_profile, "id": str(uuid.uuid4()), "business_name": "Otra marca"}
+    fake_db.store[TABLE_PROFILES].append(other)
 
-    _crear_pieza(api_client, perfil_guardado["id"])
-    _crear_pieza(api_client, otro["id"], topic="otro tema")
+    _create_piece(api_client, saved_profile["id"])
+    _create_piece(api_client, other["id"], topic="otro tema")
 
-    mias = api_client.get(f"/pieces?profile_id={perfil_guardado['id']}").json()
-    assert len(mias) == 1
-    assert mias[0]["topic"] == "pan recién horneado"
+    mine = api_client.get(f"/pieces?profile_id={saved_profile['id']}").json()
+    assert len(mine) == 1
+    assert mine[0]["topic"] == "pan recién horneado"
 
 
-def test_error_de_base_de_datos_se_traduce_a_502(api_client, monkeypatch, perfil_guardado):
+def test_database_error_becomes_502(api_client, monkeypatch, saved_profile):
     """DatabaseError no debe salir como un 500 sin explicación."""
     from app import db
     from app.routers import profiles
 
-    def explota(_query):
+    def raise_error(_query):
         raise db.DatabaseError("conexión rechazada")
 
-    monkeypatch.setattr(profiles, "rows", explota)
+    monkeypatch.setattr(profiles, "rows", raise_error)
 
-    respuesta = api_client.get("/profiles")
-    assert respuesta.status_code == 502
-    assert "conexión rechazada" in respuesta.json()["detail"]
+    response = api_client.get("/profiles")
+    assert response.status_code == 502
+    assert "conexión rechazada" in response.json()["detail"]

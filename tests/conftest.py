@@ -16,6 +16,31 @@ from datetime import datetime, timezone
 
 import pytest
 
+#: Llave fija para los tests. Se usa una constante y no una llave aleatoria
+#: para que los fallos sean reproducibles: si un test falla, falla siempre
+#: igual y no una vez de cada diez.
+BRAND_TOKEN = "llave-de-prueba-conocida"
+
+#: Cualquier valor distinto sirve para comprobar que se rechaza.
+WRONG_TOKEN = "llave-que-no-corresponde"
+
+
+@pytest.fixture
+def brand_token() -> str:
+    """La llave que `api_client` envía y que `saved_profile` acepta.
+
+    Se expone como fixture y no se importa como constante porque `tests/` no
+    es un paquete de Python: un `from .conftest import ...` falla, y un
+    `from conftest import ...` sería ambiguo al haber dos conftest en el
+    proyecto. Las fixtures no dependen de rutas de importación.
+    """
+    return BRAND_TOKEN
+
+
+@pytest.fixture
+def wrong_token() -> str:
+    return WRONG_TOKEN
+
 
 class FakeResult:
     """Imita la respuesta de postgrest: lo único que se usa es `.data`."""
@@ -85,10 +110,10 @@ class FakeQuery:
             return FakeResult(updated)
 
         if self.operation == "delete":
-            borrar = [r for r in rows if self._matches(r)]
-            for row in borrar:
+            to_delete = [r for r in rows if self._matches(r)]
+            for row in to_delete:
                 rows.remove(row)
-            return FakeResult(borrar)
+            return FakeResult(to_delete)
 
         raise AssertionError(f"Operación no soportada en el doble: {self.operation}")
 
@@ -138,28 +163,38 @@ def fake_db(monkeypatch) -> FakeClient:
     from app.routers import pieces, profiles
 
     client = FakeClient()
-    for modulo in (db, profiles, pieces):
-        monkeypatch.setattr(modulo, "get_client", lambda: client, raising=True)
+    for module in (db, profiles, pieces):
+        monkeypatch.setattr(module, "get_client", lambda: client, raising=True)
     return client
 
 
 @pytest.fixture
 def api_client(fake_db):
-    """Cliente HTTP de FastAPI con la base falsa ya inyectada."""
+    """Cliente HTTP de FastAPI con la base falsa y la llave de marca puestas.
+
+    La cabecera va por defecto en todas las peticiones para que los tests de
+    funcionalidad no tengan que repetirla. Los tests de autorización la
+    sobrescriben por llamada con `headers={...}`.
+    """
     from fastapi.testclient import TestClient
 
     import main
+    from app.auth import BRAND_TOKEN_HEADER
 
-    with TestClient(main.app) as client:
+    with TestClient(main.app, headers={BRAND_TOKEN_HEADER: BRAND_TOKEN}) as client:
         yield client
 
 
 @pytest.fixture
-def perfil_guardado(fake_db) -> dict:
-    """Inserta un perfil de marca directamente en el almacén falso."""
-    from app.config import TABLE_PROFILES
+def saved_profile(fake_db) -> dict:
+    """Inserta un perfil de marca directamente en el almacén falso.
 
-    perfil = {
+    Guarda el hash de `BRAND_TOKEN`, que es la llave que `api_client` envía.
+    """
+    from app.config import TABLE_PROFILES
+    from app.services import tokens
+
+    profile = {
         "id": str(uuid.uuid4()),
         "business_name": "Panadería Luz",
         "what_they_sell": "pan artesanal y postres caseros",
@@ -169,8 +204,9 @@ def perfil_guardado(fake_db) -> dict:
         "forbidden": "no usar la palabra gourmet, ni premium",
         "good_example": "Hoy salió el pan de siempre, calientito desde las 7am",
         "bad_example": "Descubre nuestra exquisita selección premium",
+        "access_token_hash": tokens.hash_token(BRAND_TOKEN),
         "created_at": "2026-08-06T10:00:00+00:00",
         "updated_at": "2026-08-06T10:00:00+00:00",
     }
-    fake_db.store.setdefault(TABLE_PROFILES, []).append(perfil)
-    return perfil
+    fake_db.store.setdefault(TABLE_PROFILES, []).append(profile)
+    return profile
