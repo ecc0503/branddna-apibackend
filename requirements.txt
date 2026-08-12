@@ -1,0 +1,6 @@
+fastapi==0.141.1
+uvicorn==0.52.1
+supabase==2.31.0
+requests==2.34.2
+python-dotenv==1.2.2
+pydantic==2.13.4
