@@ -165,6 +165,7 @@ def test_cannot_edit_or_delete_piece_of_another_brand(
     }
     fake_db.store.setdefault(TABLE_PIECES, []).append(piece)
 
+    assert api_client.get(f"/pieces/{piece['id']}").status_code == 403
     assert (
         api_client.put(f"/pieces/{piece['id']}", json={"status": "aprobado"}).status_code
         == 403

@@ -85,6 +85,26 @@ def test_update_profile_is_partial(api_client, saved_profile):
     assert body["keywords"] == "casero, fresco, de barrio"
 
 
+def test_profile_exposes_extracted_forbidden_terms(api_client, saved_profile):
+    """El perfil entrega los términos ya extraídos de su texto libre.
+
+    Así el frontend puede resaltarlos sin reimplementar la heurística de
+    `brand_guard`, que es lógica del backend y tendría su propia forma de
+    divergir si se copiara.
+    """
+    body = api_client.get(f"/profiles/{saved_profile['id']}").json()
+    assert body["forbidden"] == "no usar la palabra gourmet, ni premium"
+    assert body["forbidden_terms"] == ["gourmet", "premium"]
+
+
+def test_forbidden_terms_follow_the_free_text(api_client, saved_profile):
+    """Se calcula al serializar, así que no puede quedar desincronizado."""
+    body = api_client.put(
+        f"/profiles/{saved_profile['id']}", json={"forbidden": "evitar: barato"}
+    ).json()
+    assert body["forbidden_terms"] == ["barato"]
+
+
 def test_update_profile_without_changes_returns_400(api_client, saved_profile):
     response = api_client.put(f"/profiles/{saved_profile['id']}", json={})
     assert response.status_code == 400
@@ -287,6 +307,20 @@ def test_schedule_piece(api_client, saved_profile):
     assert body["scheduled_date"] == "2026-09-01"
     assert body["status"] == "aprobado"
     assert body["generated_text"] == piece["generated_text"]  # no se tocó el texto
+
+
+def test_get_piece(api_client, saved_profile):
+    """Existe para que el detalle no tenga que pedir el calendario entero."""
+    piece = _create_piece(api_client, saved_profile["id"]).json()
+
+    response = api_client.get(f"/pieces/{piece['id']}")
+    assert response.status_code == 200
+    assert response.json()["id"] == piece["id"]
+    assert response.json()["generated_text"] == piece["generated_text"]
+
+
+def test_get_missing_piece_returns_404(api_client):
+    assert api_client.get(f"/pieces/{MISSING_ID}").status_code == 404
 
 
 def test_update_missing_piece_returns_404(api_client):

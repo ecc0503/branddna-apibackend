@@ -11,7 +11,9 @@ from datetime import date, datetime
 from enum import Enum
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
+
+from .services.brand_guard import extract_forbidden_terms
 
 
 # --------------------------------------------------------------------------
@@ -87,6 +89,23 @@ class BrandProfileOut(BaseModel):
     bad_example: str
     created_at: datetime
     updated_at: datetime
+
+    @computed_field
+    @property
+    def forbidden_terms(self) -> list[str]:
+        """Los términos que se vigilan de verdad, ya extraídos de `forbidden`.
+
+        `forbidden` es prosa libre ("no usar la palabra gourmet, ni premium").
+        Convertirlo en `['gourmet', 'premium']` es heurístico y esa lógica vive
+        en el backend, así que el cliente no debería reimplementarla: sería una
+        segunda copia con su propia forma de divergir.
+
+        Se calcula al serializar en vez de guardarse en la base: así nunca
+        puede quedar desincronizado con `forbidden`. Es la misma función que
+        usa el generador, de modo que lo que el frontend resalta es
+        exactamente lo que el backend vigila.
+        """
+        return extract_forbidden_terms(self.forbidden)
 
 
 class BrandProfileSummary(BaseModel):

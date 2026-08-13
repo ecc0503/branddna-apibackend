@@ -86,6 +86,17 @@ def list_pieces(
     )
 
 
+@router.get("/{piece_id}", response_model=ContentPieceOut)
+def get_piece(piece_id: UUID, token: BrandToken) -> dict:
+    """Devuelve una pieza concreta.
+
+    Existe para que la pantalla de detalle no tenga que pedir el calendario
+    entero y buscar dentro. Antes lo hacía: funcionaba y soportaba enlaces
+    directos, pero traía de más y no escalaba.
+    """
+    return _fetch_piece_authorized(piece_id, token)
+
+
 @router.put("/{piece_id}", response_model=ContentPieceOut)
 def update_piece(
     piece_id: UUID, payload: ContentPieceUpdate, token: BrandToken
