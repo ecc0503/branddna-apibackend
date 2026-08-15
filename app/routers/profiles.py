@@ -1,23 +1,26 @@
 """Endpoints del perfil de marca.
 
-`GET /profiles` no estaba en el contrato original. Se añade porque sin
-autenticación el frontend no tiene forma de saber qué perfil le corresponde al
-abrir la app: necesita listarlos y elegir. Devuelve **solo id y nombre**: todo
-lo demás exige la llave de la marca.
+**No hay endpoint de listado.** Lo hubo: el frontend lo usaba para ofrecer un
+selector al arrancar. Se retiró porque revelaba a cualquiera qué negocios usan
+la app y sus identificadores, y porque la lista crecía con la base de datos
+aunque al usuario solo le importaran una o dos marcas.
+
+Ahora es el navegador quien recuerda las marcas que conoce, y para entrar en
+otra hace falta su código de acceso. El servidor ya no enumera nada: solo
+responde por una marca concreta a quien tenga su llave.
 """
 
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Response, status
 
 from ..auth import BrandToken, require_access
 from ..config import TABLE_PROFILES
-from ..db import first_row, get_client, rows
+from ..db import first_row, get_client, run
 from ..schemas import (
     BrandProfileCreate,
     BrandProfileCreated,
     BrandProfileOut,
-    BrandProfileSummary,
     BrandProfileUpdate,
     TokenRotated,
 )
@@ -79,21 +82,6 @@ def create_profile(payload: BrandProfileCreate) -> dict:
     return {**created, "access_token": token}
 
 
-@router.get("", response_model=list[BrandProfileSummary])
-def list_profiles() -> list[dict]:
-    """Lista las marcas existentes, de la más reciente a la más antigua.
-
-    Solo id y nombre. Sirve para que el navegador ofrezca un selector al
-    arrancar; el contenido de cada marca exige su llave.
-    """
-    return rows(
-        get_client()
-        .table(TABLE_PROFILES)
-        .select("id, business_name, created_at")
-        .order("created_at", desc=True)
-    )
-
-
 @router.get("/{profile_id}", response_model=BrandProfileOut)
 def get_profile(profile_id: UUID, token: BrandToken) -> dict:
     return fetch_profile_authorized(profile_id, token)
@@ -129,6 +117,27 @@ def update_profile(
             detail="Supabase no devolvió el perfil actualizado.",
         )
     return updated
+
+
+@router.delete("/{profile_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_profile(profile_id: UUID, token: BrandToken) -> Response:
+    """Elimina la marca y, en cascada, todas sus piezas.
+
+    La cascada la hace Postgres (`on delete cascade` en `content_pieces`), no
+    este código: así es imposible que queden piezas huérfanas apuntando a un
+    perfil que ya no existe, aunque alguien borre la fila desde el dashboard de
+    Supabase.
+
+    **Es irreversible.** El plan de Supabase de este proyecto no tiene
+    recuperación a un punto en el tiempo, así que no hay de dónde restaurar.
+    Por eso la interfaz exige escribir el nombre de la marca para confirmar, y
+    lo dice con esas palabras en vez de un "¿estás seguro?".
+
+    Exige la llave: solo quien administra la marca puede retirarla.
+    """
+    fetch_profile_authorized(profile_id, token)
+    run(get_client().table(TABLE_PROFILES).delete().eq("id", str(profile_id)))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/{profile_id}/rotate-token", response_model=TokenRotated)

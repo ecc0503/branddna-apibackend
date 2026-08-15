@@ -108,18 +108,6 @@ class BrandProfileOut(BaseModel):
         return extract_forbidden_terms(self.forbidden)
 
 
-class BrandProfileSummary(BaseModel):
-    """Lo único que devuelve el listado público de marcas.
-
-    Sin tono, sin prohibiciones, sin ejemplos: esos datos exigen la llave.
-    El listado existe para que el navegador pueda ofrecer un selector de marca
-    al arrancar, no para exponer el perfil.
-    """
-
-    id: UUID
-    business_name: str
-
-
 class BrandProfileCreated(BrandProfileOut):
     """Respuesta de la creación: es la única vez que se ve la llave en claro.
 

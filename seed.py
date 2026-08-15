@@ -78,8 +78,8 @@ def get_or_create_profile() -> dict:
             print("  ⚠ Sin llave de acceso. Ejecuta: python backfill_tokens.py")
         else:
             # La llave solo se ve al crearla: aquí ya solo queda su hash.
-            print("  (su llave se mostró al crearla y no se puede recuperar;")
-            print("   si la perdiste, rótala desde la app o borra el perfil)")
+            print("  (su código se mostró al crearla y no se puede recuperar;")
+            print("   si lo perdiste, rótalo desde la app o borra la marca)")
         return existing
 
     token = tokens.generate_token()
@@ -91,9 +91,9 @@ def get_or_create_profile() -> dict:
     print(f"Perfil creado: {created['id']}")
     print()
     print("  " + "=" * 60)
-    print(f"  LLAVE DE ACCESO: {token}")
+    print(f"  CÓDIGO DE ACCESO: {tokens.build_access_code(created['id'], token)}")
     print("  " + "=" * 60)
-    print("  Guárdala: no se vuelve a mostrar.")
+    print("  Guárdalo: no se vuelve a mostrar.")
     return created
 
 

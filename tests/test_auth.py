@@ -214,6 +214,9 @@ def test_missing_profile_returns_404_before_403(client_without_key):
 
 # --------------------------------------------------------------------------
 # Creación y filtrado de la respuesta
+#
+# Ya no existe endpoint de listado: el servidor no enumera marcas. Lo único
+# que puede devolver es una marca concreta a quien tenga su llave.
 # --------------------------------------------------------------------------
 def test_create_profile_returns_the_key_once(api_client):
     response = api_client.post(
@@ -238,17 +241,6 @@ def test_create_profile_returns_the_key_once(api_client):
         ).status_code
         == 200
     )
-
-
-def test_public_listing_does_not_leak_brand_data(api_client, saved_profile):
-    """`GET /profiles` es público: solo puede dar id y nombre."""
-    response = api_client.get("/profiles")
-    assert response.status_code == 200
-
-    entry = response.json()[0]
-    assert set(entry) == {"id", "business_name"}
-    for leaked in ("tone", "forbidden", "good_example", "access_token_hash"):
-        assert leaked not in entry
 
 
 def test_full_profile_does_not_return_the_hash(api_client, saved_profile):
@@ -310,3 +302,50 @@ def test_key_verification():
 def test_hash_does_not_reveal_the_key():
     token = tokens.generate_token()
     assert token not in tokens.hash_token(token)
+
+
+# --------------------------------------------------------------------------
+# Borrado de marca
+# --------------------------------------------------------------------------
+def test_delete_profile_requires_the_key(client_without_key, saved_profile):
+    """Borrar es irreversible: con más razón exige la llave."""
+    assert (
+        client_without_key.delete(f"/profiles/{saved_profile['id']}").status_code == 403
+    )
+
+
+def test_cannot_delete_another_brand(api_client, fake_db, saved_profile):
+    other = _add_other_brand(fake_db, saved_profile)
+    assert api_client.delete(f"/profiles/{other['id']}").status_code == 403
+
+
+def test_delete_profile(api_client, saved_profile):
+    assert api_client.delete(f"/profiles/{saved_profile['id']}").status_code == 204
+    # Y deja de existir: el segundo intento no encuentra nada que borrar.
+    assert api_client.delete(f"/profiles/{saved_profile['id']}").status_code == 404
+
+
+def test_deleting_a_profile_also_removes_its_pieces(api_client, fake_db, saved_profile):
+    """La cascada la hace Postgres, no este código.
+
+    El doble de Supabase no implementa claves foráneas, así que aquí solo se
+    comprueba que el perfil desaparece. Que las piezas caigan con él está
+    verificado contra Postgres de verdad (ver bitácora 03).
+    """
+    api_client.post(
+        "/pieces",
+        json={
+            "profile_id": saved_profile["id"],
+            "channel": "Instagram",
+            "piece_type": "post",
+            "topic": "tema",
+            "generated_text": "texto",
+        },
+    )
+
+    assert api_client.delete(f"/profiles/{saved_profile['id']}").status_code == 204
+    assert fake_db.store[TABLE_PROFILES] == []
+    # Sin el perfil, sus piezas dejan de ser alcanzables por la API.
+    assert (
+        api_client.get(f"/pieces?profile_id={saved_profile['id']}").status_code == 404
+    )

@@ -46,6 +46,22 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def build_access_code(profile_id: str, token: str) -> str:
+    """Une identificador y llave en la cadena que se pega en la app.
+
+    **La API no usa esto en ningún sitio, y no debe empezar a usarlo.** El
+    backend recibe el id en la ruta y la llave en la cabecera; el código es una
+    comodidad de interfaz que el cliente parte antes de llamar. Existe aquí solo
+    para que los scripts de terminal (`seed.py`, `backfill_tokens.py`) impriman
+    lo mismo que la app espera recibir.
+
+    El formato está definido en `frontend/src/lib/access-code.ts`, que es la
+    fuente de verdad. Si allí cambia el separador, esta función tiene que
+    cambiar con él.
+    """
+    return f"{profile_id}.{token}"
+
+
 def verify_token(token: str | None, stored_hash: str | None) -> bool:
     """Comprueba una llave contra el hash guardado.
 

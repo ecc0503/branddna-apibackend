@@ -50,13 +50,6 @@ def test_create_profile_without_required_fields(api_client):
     assert response.status_code == 422
 
 
-def test_list_profiles(api_client, saved_profile):
-    """GET /profiles existe para que el frontend sepa qué perfiles hay."""
-    response = api_client.get("/profiles")
-    assert response.status_code == 200
-    assert [p["id"] for p in response.json()] == [saved_profile["id"]]
-
-
 def test_get_profile(api_client, saved_profile):
     response = api_client.get(f"/profiles/{saved_profile['id']}")
     assert response.status_code == 200
@@ -365,8 +358,8 @@ def test_database_error_becomes_502(api_client, monkeypatch, saved_profile):
     def raise_error(_query):
         raise db.DatabaseError("conexión rechazada")
 
-    monkeypatch.setattr(profiles, "rows", raise_error)
+    monkeypatch.setattr(profiles, "first_row", raise_error)
 
-    response = api_client.get("/profiles")
+    response = api_client.get(f"/profiles/{saved_profile['id']}")
     assert response.status_code == 502
     assert "conexión rechazada" in response.json()["detail"]
